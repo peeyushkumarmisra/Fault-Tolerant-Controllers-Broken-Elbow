@@ -2,7 +2,7 @@
 <!-- package.xml: tells ROS 2 what this project needs. -->
 <package format="3">
     <name>broken_elbow</name>
-    <version>0.1.0</version>
+    <version>1.0.0</version>
     <description>Ten controllers save the same robot arm after its elbow dies.</description>
     <maintainer email="im.pkm29@gmail.com">Piyush Mishra</maintainer>
     <license>MIT</license>
