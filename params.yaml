@@ -2,10 +2,11 @@
 # Lists of four go in joint order: base, shoulder, elbow up/down, elbow left/right.
 # Lists of two are for the rescue, when only the base and the shoulder still work.
 
-# --- Tunable: safe to change. STARTING VALUES ONLY, nothing here is tuned yet ---
+# --- Tunable: safe to change. Tuned at 100 N m in the quick simulator ---
 tunable:
 
-    # the way out that every rescue follows (MPC and RL find their own)
+    # the shared way out, for when a controller's own plan doesn't fit. SMC, LQR, H-infinity, MPC
+    # and RL never use it
     rescue_path:
         target_shoulder_deg: 90.0      # where the shoulder ends up; 90 = straight up
         pull_speed_rad_s: 1.86         # higher = pulls out faster, needs more torque
@@ -16,111 +17,590 @@ tunable:
         surface_slope: [15.0, 15.0, 15.0, 15.0]  # higher = errors shrink faster
         switch_gain: [15.0, 15.0, 15.0, 15.0]    # higher = rejects bigger pushes, chatters more
         boundary: 0.05                 # higher = smoother torque, looser tracking
-        rescue_surface_slope: [10.0, 10.0]
-        rescue_switch_gain: [20.0, 20.0]
-        rescue_boundary: 10.0
-        rescue_calm: 10.0              # how hard the shoulder fights the dead link's swing
+        rescue_surface_slope: [1.745, 1.745]     # how fast angle errors shrink
+        rescue_switch_gain: [23.0, 23.0]
+        rescue_boundary: 0.433
+        rescue_calm: 12.47             # how hard the shoulder fights the dead link's swing
+        # the whip: at the snap, SMC tries many pulls on a flat arm and follows the best one
+        whip:
+            knots: 9                   # torques it may choose, straight lines in between
+            knot_gap_s: 0.1            # time between them; the whole whip must fit
+            step_s: 0.0025             # time step while trying
+            rounds: 20                 # more = better plan, slower
+            tries: 40                  # pulls per round
+            kept: 6                    # best pulls that shape the next round
+            first_spread: 0.6          # how wide it tries at first, share of the torque limit
+            last_spread: 0.02          # how fine it tries at the end
+            unfinished_cost: 5.0       # per m that link 2 still has to slide
+            too_high_cost: 10.0        # per rad above the highest allowed shoulder angle
+            room_rad: 0.1              # room to keep below the shoulder's limit
+        # if link 2 can't be pulled back in time, a smooth pull instead of the whip
+        pull:
+            target_shoulder_deg: 151.9
+            pull_speed_rad_s: 6.28
+            calm_after_s: 0.488
+            calm_ramp_s: 0.213
+        # after the whip: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 4.0
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
 
     pid:
-        kp: [300.0, 400.0, 200.0, 200.0]  # push per rad of error
-        ki: [100.0, 200.0, 100.0, 100.0]  # push that builds up while an error stays
-        kd: [90.0, 110.0, 60.0, 60.0]     # brake per rad/s
-        integral_limit_nm: 40.0        # stops the built-up push from running away
-        rescue_kp: [300.0, 400.0]
-        rescue_ki: [50.0, 100.0]
-        rescue_kd: [90.0, 110.0]
-        rescue_calm: 40.0
+        kp: [10000.0, 10000.0, 5000.0, 5000.0]    # push per rad of error
+        ki: [50000.0, 50000.0, 25000.0, 25000.0]  # push that builds up while an error stays
+        kd: [700.0, 700.0, 350.0, 350.0]          # brake per rad/s
+        integral_limit_nm: 100.0       # stops the built-up push from running away
+        rescue_kp: [2000.0, 2000.0]
+        rescue_ki: [1000.0, 1000.0]
+        rescue_kd: [300.0, 300.0]
+        rescue_calm: 3000.0            # how far the shoulder leans the way the dead link swings
+        # at the snap, PID plans what to ask for: it tries many shoulder moves, each flown with
+        # this same PID on a flat arm, and follows the best one
+        moves:
+            # First moves to improve; the best one is used. Each has 9 wanted shoulder speeds,
+            # straight lines in between
+            short:                     # full power, good near the crossing
+                gap_s: 0.065           # time between two speeds
+                speeds_rad_s: [2.0, 2.875, 3.75, 4.625, 5.5, 6.375, 7.25, 8.125, 9.0]
+            medium:                    # starts softly, good near the centre
+                gap_s: 0.11
+                speeds_rad_s: [-0.51, 0.27, -0.38, 0.13, 5.11, 3.6, 4.64, 4.68, 5.47]
+            long:                      # swings up, then lets link 2 slide back, for the edge
+                gap_s: 0.33
+                speeds_rad_s: [3.51, 1.99, -0.05, -0.68, -0.9, -0.84, -0.49, -0.97, 12.74]
+            rounds: 8                  # more = better plan, slower
+            tries: 20                  # moves per round
+            kept: 4                    # best moves that shape the next round
+            first_spread_rad_s: 0.3    # how wide it tries at first
+            last_spread_rad_s: 0.05    # how fine it tries at the end
+            step_s: 0.0025             # time step while trying
+            unfinished_cost: 5.0       # per m that link 2 still has to slide
+            outside_cost: 10.0         # per rad outside the shoulder's room
+            room_rad: 0.1              # room to keep below the shoulder's upper limit
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below
+        # after the move: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 4.0
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
 
     lqr:
-        angle_cost: [2000.0, 2000.0, 2000.0, 2000.0]  # higher = cares more about angle errors
-        speed_cost: [50.0, 50.0, 50.0, 50.0]          # higher = cares more about speed errors
-        torque_cost: [0.01, 0.01, 0.01, 0.01]         # higher = uses less torque
-        rescue_angle_cost: [1000.0, 1000.0, 50.0, 50.0]
-        rescue_speed_cost: [50.0, 50.0, 100.0, 100.0]
-        rescue_torque_cost: [0.05, 0.05]
+        angle_cost: [100000.0, 100000.0, 100000.0, 100000.0]  # higher = cares more about angles
+        speed_cost: [1000.0, 1000.0, 1000.0, 1000.0]  # higher = cares more about speed errors
+        torque_cost: [0.001, 0.001, 0.001, 0.001]     # higher = uses less torque
+        # after the pull the dead link's swing (third speed) matters most, so it calms down
+        rescue_angle_cost: [1000.0, 150.0, 730.0, 50.0]
+        rescue_speed_cost: [50.0, 7.5, 2800.0, 100.0]
+        rescue_torque_cost: [0.05, 0.041]
+        # at the snap, LQR plans its own pull: LQR again and again along the motion
+        pull:
+            # First motions to improve; the best result wins. Each has 8 torques, as shares of the
+            # limit, cut off at 1, and one round of LQR per power. High powers: only the worst
+            # moment counts
+            gentle:                    # starts softly, good near the centre
+                length_s: 0.74
+                torques: [0.0, 0.0, 0.0, 0.75, 0.75, 0.75, 0.75, 0.75]
+                powers: [8.0, 8.0, 16.0, 32.0]
+                steps: 75              # time steps in the plan
+                repeats: 5             # most LQR passes per round
+                stray_m: 0.03          # about what it will reach
+                end_cost: 10000.0      # not getting back all the way
+                torque_cost: 0.03      # keeps the torque smooth
+            full:                      # full power, good near the crossing
+                length_s: 0.45
+                torques: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+                powers: [8.0, 8.0, 16.0, 32.0]
+                steps: 75
+                repeats: 5
+                stray_m: 0.03
+                end_cost: 10000.0
+                torque_cost: 0.1
+            long:                      # swings up, then lets link 2 slide back, for the edge
+                length_s: 2.48
+                torques: [0.97, -0.33, -0.37, -0.05, -0.02, 0.23, 0.52, -0.06]
+                powers: [32.0, 64.0, 128.0, 128.0]
+                steps: 75
+                repeats: 30
+                stray_m: 0.85
+                end_cost: 10000.0
+                torque_cost: 0.001
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below.
+                                       # A little more costs extra, twice this is refused
+            dip_cost: 100.0
+            overshoot_m: 0.01          # aims this far past the end, so it surely gets there
+            # holding the arm on the plan
+            follow_away_cost: 10000.0  # hand off link 2's old line
+            follow_slid_cost: 100.0    # hand ahead or behind along the line
+            follow_speed_cost: 1.0
+            follow_torque_cost: 0.01
+        # where no pull fits: swing the shoulder up smoothly
+        spare_path:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 1.86
+            calm_after_s: 1.34
+            calm_ramp_s: 0.3
+        # after the pull: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 9.1
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
 
     h_infinity:
-        gamma: 5.0                     # lower = tougher against pushes; too low has no solution
+        gamma: 0.05                    # lower = tougher against pushes; too low has no solution
         push_size: 1.0                 # how big a push to plan for
-        angle_cost: [2000.0, 2000.0, 2000.0, 2000.0]
-        speed_cost: [50.0, 50.0, 50.0, 50.0]
-        torque_cost: [0.01, 0.01, 0.01, 0.01]
+        angle_cost: [150000.0, 150000.0, 150000.0, 150000.0]
+        speed_cost: [300.0, 300.0, 300.0, 300.0]
+        torque_cost: [0.001, 0.001, 0.001, 0.001]
         rescue_gamma: 50.0
-        rescue_angle_cost: [1000.0, 1000.0, 50.0, 50.0]
-        rescue_speed_cost: [50.0, 50.0, 100.0, 100.0]
-        rescue_torque_cost: [0.05, 0.05]
+        rescue_angle_cost: [1000.0, 150.0, 730.0, 50.0]
+        rescue_speed_cost: [50.0, 7.5, 2800.0, 100.0]
+        rescue_torque_cost: [0.05, 0.041]
+        # at the snap, H-infinity plans its own pull: LQR again and again along the motion
+        pull:
+            gamma: 0.38                # like above, for holding the arm on the plan
+            # First motions to improve; the best result wins. Each has 8 torques, as shares of the
+            # limit, cut off at 1, and one round of LQR per power. High powers: only the worst
+            # moment counts
+            gentle:                    # starts softly, good near the centre
+                length_s: 0.686
+                torques: [-0.42, 0.03, 0.19, 0.61, 0.57, 0.87, 1.0, 0.79]
+                powers: [4.0, 12.0, 12.0, 32.0]
+                steps: 65              # time steps in the plan
+                repeats: 8             # most LQR passes per round
+                stray_m: 0.0416        # about what it will reach
+                end_cost: 13000.0      # not getting back all the way
+                torque_cost: 0.031     # keeps the torque smooth
+            full:                      # full power, good near the crossing
+                length_s: 0.48
+                torques: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+                powers: [8.0, 8.0, 16.0, 32.0]
+                steps: 50
+                repeats: 12
+                stray_m: 0.36
+                end_cost: 10000.0
+                torque_cost: 0.01
+            long:                      # swings up, then lets link 2 slide back, for the edge
+                length_s: 2.48
+                torques: [0.97, -0.33, -0.37, -0.05, -0.02, 0.23, 0.52, -0.06]
+                powers: [64.0, 128.0, 256.0, 256.0]
+                steps: 75
+                repeats: 30
+                stray_m: 0.85
+                end_cost: 10000.0
+                torque_cost: 0.001
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below.
+                                       # A little more costs extra, twice this is refused
+            dip_cost: 100.0
+            overshoot_m: 0.01          # aims this far past the end, so it surely gets there
+            # holding the arm on the plan
+            follow_away_cost: 300.0    # hand off link 2's old line
+            follow_slid_cost: 30.0     # hand ahead or behind along the line
+            follow_speed_cost: 1.0
+            follow_torque_cost: 0.1
+        # where no pull fits: swing the shoulder up smoothly
+        spare_path:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 1.86
+            calm_after_s: 1.34
+            calm_ramp_s: 0.3
+        # after the pull: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 9.1
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
 
     computed_torque:
-        kp: [225.0, 225.0, 225.0, 225.0]
-        kd: [30.0, 30.0, 30.0, 30.0]
-        rescue_kp: [100.0, 100.0]
-        rescue_kd: [20.0, 20.0]
-        rescue_calm: 5.0
+        kp: [4900.0, 4900.0, 4900.0, 4900.0]     # pull per rad of error, 1/s^2
+        kd: [140.0, 140.0, 140.0, 140.0]         # brake per rad/s; twice the root of kp fits best
+        rescue_kp: [400.0, 25.0]
+        rescue_kd: [40.0, 10.0]
+        rescue_calm: 80.0              # how far the shoulder leans the way the dead link swings
+        # at the snap, computed torque plans which shoulder acceleration to ask for: it tries many
+        # on a flat arm, works out the torque for each, and follows the best one
+        push:
+            # First pushes to improve; the best one is used. Each has 8 wanted shoulder
+            # accelerations, straight lines in between. More than the motor can give is cut off
+            short:                     # full power, good near the crossing
+                gap_s: 0.08            # time between two accelerations
+                accels_rad_s2: [40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+                first_spread_rad_s2: 5.0       # how wide it tries at first
+            medium:                    # starts softly, good near the centre
+                gap_s: 0.1143
+                accels_rad_s2: [-5.28, 1.0, -3.34, 9.17, 42.57, 21.47, 18.02, 27.78]
+                first_spread_rad_s2: 1.5
+            long:                      # swings up, then lets link 2 slide back, for the edge
+                gap_s: 0.4984
+                accels_rad_s2: [14.93, -8.839, -1.264, 0.466, 0.528, 3.678, -5.68, -0.445]
+                first_spread_rad_s2: 0.3
+            rounds: 8                  # more = better plan, slower
+            tries: 20                  # pushes per round
+            kept: 4                    # best pushes that shape the next round
+            last_spread: 0.1           # how fine it tries at the end, share of the first spread
+            step_s: 0.005              # time step while trying
+            unfinished_cost: 5.0       # per m that link 2 still has to slide
+            outside_cost: 10.0         # per rad outside the shoulder's room
+            room_rad: 0.1              # room to keep below the shoulder's upper limit
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below
+        # after the push: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 4.0
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
 
     adaptive:
-        surface_slope: [10.0, 10.0, 10.0, 10.0]
-        speed_gain: [100.0, 100.0, 100.0, 100.0]
-        learning_rate: 1.0             # higher = learns the extra weight faster, can overshoot
+        surface_slope: [40.0, 40.0, 40.0, 40.0]      # how fast angle errors shrink, 1/s
+        speed_gain: [500.0, 500.0, 500.0, 500.0]     # push per rad/s of speed error
+        learning_rate: 20.0            # higher = learns the extra weight faster, can overshoot
+        rescue_learning_rate: 0.5      # after the snap: slow, because full torque looks like weight
         learned_mass_min_kg: -0.4      # limits on the weight it may learn, per link tip
         learned_mass_max_kg: 3.0
-        rescue_surface_slope: [10.0, 10.0]
-        rescue_speed_gain: [100.0, 100.0]
-        rescue_calm: 5.0
+        rescue_surface_slope: [20.0, 5.0]
+        rescue_speed_gain: [300.0, 50.0]
+        rescue_calm: 80.0              # how far the shoulder leans the way the dead link swings
+        # at the snap, adaptive plans which shoulder acceleration to ask for, like computed
+        # torque does, but on an arm that carries the weight it has learned
+        push:
+            # First pushes to improve; the best one is used. Each has 8 wanted shoulder
+            # accelerations, straight lines in between. More than the motor can give is cut off
+            short:                     # full power, good near the crossing
+                gap_s: 0.08            # time between two accelerations
+                accels_rad_s2: [40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+                first_spread_rad_s2: 5.0       # how wide it tries at first
+            medium:                    # starts softly, good near the centre
+                gap_s: 0.1143
+                accels_rad_s2: [-3.96, 0.35, -4.02, 10.32, 42.82, 27.02, 18.18, 24.97]
+                first_spread_rad_s2: 3.0
+            medium_loaded:             # the same, when it has learned about 0.75 kg at the hand
+                gap_s: 0.1071
+                accels_rad_s2: [-9.99, 2.73, 9.09, 18.25, 33.4, 23.12, 37.74, 28.89]
+                first_spread_rad_s2: 1.5
+            long:                      # swings up, then lets link 2 slide back, for the edge
+                gap_s: 0.4984
+                accels_rad_s2: [14.93, -8.839, -1.264, 0.466, 0.528, 3.678, -5.68, -0.445]
+                first_spread_rad_s2: 0.6       # 0.3 is not enough for the hidden load
+            rounds: 8                  # more = better plan, slower
+            tries: 20                  # pushes per round
+            kept: 4                    # best pushes that shape the next round
+            last_spread: 0.1           # how fine it tries at the end, share of the first spread
+            step_s: 0.005              # time step while trying
+            unfinished_cost: 5.0       # per m that link 2 still has to slide
+            outside_cost: 10.0         # per rad outside the shoulder's room
+            room_rad: 0.1              # room to keep below the shoulder's upper limit
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below
+        # after the push: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 4.0
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
 
     backstepping:
-        angle_gain: [10.0, 10.0, 10.0, 10.0]     # stage 1: angle error to wanted speed
-        speed_gain: [150.0, 150.0, 80.0, 80.0]   # stage 2: speed error to torque
-        rescue_angle_gain: [8.0, 8.0]
-        rescue_speed_gain: [150.0, 150.0]
-        rescue_calm: 1.0
+        angle_gain: [60.0, 60.0, 60.0, 60.0]         # stage 1: angle error to wanted speed
+        speed_gain: [500.0, 500.0, 500.0, 500.0]     # stage 2: speed error to torque
+        rescue_angle_gain: [20.0, 5.0]
+        rescue_speed_gain: [300.0, 300.0]
+        rescue_calm: 16.0              # how far the shoulder's speed gives way to the dead link
+        # at the snap, backstepping plans which shoulder speeds stage 1 will choose: it tries many
+        # accelerations on a flat arm, adds each one up to a speed, and follows the best one
+        push:
+            # First pushes to improve; the best one is used. Each has 8 wanted shoulder
+            # accelerations, straight lines in between. More than the motor can give is cut off
+            short:                     # full power, good near the crossing
+                gap_s: 0.08            # time between two accelerations
+                accels_rad_s2: [40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+                first_spread_rad_s2: 5.0       # how wide it tries at first
+            medium:                    # starts softly, good near the centre
+                gap_s: 0.1143
+                accels_rad_s2: [-3.96, 0.35, -4.02, 10.32, 42.82, 27.02, 18.18, 24.97]
+                first_spread_rad_s2: 3.0
+            long:                      # swings up, then lets link 2 slide back, for the edge
+                gap_s: 0.4984
+                accels_rad_s2: [14.93, -8.839, -1.264, 0.466, 0.528, 3.678, -5.68, -0.445]
+                first_spread_rad_s2: 0.3
+            rounds: 8                  # more = better plan, slower
+            tries: 20                  # pushes per round
+            kept: 4                    # best pushes that shape the next round
+            last_spread: 0.1           # how fine it tries at the end, share of the first spread
+            step_s: 0.005              # time step while trying
+            unfinished_cost: 5.0       # per m that link 2 still has to slide
+            outside_cost: 10.0         # per rad outside the shoulder's room
+            room_rad: 0.1              # room to keep below the shoulder's upper limit
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below
+        # after the push: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 4.0
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
 
     nn_smc:
         surface_slope: [15.0, 15.0, 15.0, 15.0]
-        switch_gain: [8.0, 8.0, 8.0, 8.0]        # lower than plain SMC: the network helps
-        boundary: 0.05
+        switch_gain: [15.0, 15.0, 15.0, 15.0]
+        boundary: 0.08                 # softer than plain SMC, so it shakes less
         neurons: 32                    # size of the network
-        learning_rate: 20.0            # higher = learns faster, can shake
+        learning_rate: 500.0           # higher = learns faster, can shake
         forget_rate: 0.1               # higher = forgets old lessons faster, stays safer
-        rescue_surface_slope: [10.0, 10.0]
-        rescue_switch_gain: [20.0, 20.0]
-        rescue_boundary: 10.0
-        rescue_calm: 10.0
+        weigh_time_s: 4.0              # hidden weight: averaged over about this long; one loop is 4
+        rescue_surface_slope: [20.0, 5.0]
+        rescue_switch_gain: [30.0, 30.0]
+        rescue_boundary: 0.5
+        rescue_calm: 12.0              # how hard the shoulder fights the dead link's swing
+        # At the snap, a trained network chooses the pull: wanted shoulder accelerations. It feels
+        # where the arm is, how fast it moves and how much hidden weight it has noticed
+        pull:
+            # First pulls, which the network has learned to change; the best one is used. Each has 8
+            # wanted accelerations, straight lines in between. More than the motor can give is cut
+            short:                     # full power, good near the crossing
+                gap_s: 0.08            # time between two accelerations
+                accels_rad_s2: [40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+                first_spread_rad_s2: 5.0       # how far the network and the search move them
+            medium:                    # starts softly, good near the centre
+                gap_s: 0.1143
+                accels_rad_s2: [-3.96, 0.35, -4.02, 10.32, 42.82, 27.02, 18.18, 24.97]
+                first_spread_rad_s2: 3.0
+            medium_loaded:             # the same, with 1 kg hidden at the hand
+                gap_s: 0.0882
+                accels_rad_s2: [-13.66, 3.82, 14.2, 49.38, 36.72, 31.58, 25.11, 7.74]
+                first_spread_rad_s2: 3.0
+            long:                      # swings up, then lets link 2 slide back, for the edge
+                gap_s: 0.4954
+                accels_rad_s2: [14.922, -8.855, -1.292, 0.439, 0.55, 3.501, -5.507, -0.413]
+                first_spread_rad_s2: 0.3
+            long_loaded:               # the same, with 1 kg hidden at the hand
+                gap_s: 0.5445
+                accels_rad_s2: [13.865, -9.692, -0.055, 2.666, 1.681, -3.652, -5.338, 1.866]
+                first_spread_rad_s2: 0.3
+            rounds: 8                  # search after the network; 0 = the best of its own pulls
+            tries: 20                  # pulls per round
+            kept: 4                    # best pulls that shape the next round
+            last_spread: 0.1           # how fine it tries at the end, share of the first spread
+            step_s: 0.005              # time step while trying
+            unfinished_cost: 5.0       # per m that link 2 still has to slide
+            outside_cost: 10.0         # per rad outside the shoulder's room
+            room_rad: 0.1              # room to keep below the shoulder's upper limit
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below
+        # after the pull: brake the shoulder and calm the dead link
+        settle:
+            target_shoulder_deg: 90.0
+            pull_speed_rad_s: 4.0
+            calm_after_s: 0.1
+            calm_ramp_s: 0.5
+        # practice for the network that chooses the pull at the snap (train_pull.py)
+        training:
+            neurons: 64                # per hidden layer; there are two
+            gap_reach: 0.3             # how far a pull can get longer or shorter; 0.3 is a third
+            # lessons: a teacher works out the best pulls, the network learns them, in turns
+            lesson_turns: 25
+            lesson_places: 60          # around the 8, plus the three snap points and near them
+            lesson_near_turns: [0.005, 0.01, 0.02]
+            lesson_kg: [-0.02, 0.05, 0.2, 0.4, 0.6, 0.9, 1.1, 1.27]
+            lesson_tries: 28           # pulls per snap and round
+            lesson_kept: 6             # best pulls that shape the next round
+            lesson_finest: 0.05        # how fine it tries at the end, share of the first spread
+            lesson_hopeless_m: 0.06    # kinds of pull this much worse than the best get no lesson
+            lesson_matters_m: 0.015    # how fast a worse kind of pull stops to matter
+            lesson_rate: 0.004
+            first_lesson:
+                spreads: [1.0, 0.5, 0.2, 0.5, 0.1]     # how wide it tries, one after the other
+                tries_rounds: 15
+                stay_close: 0.0        # m, price of a pull that is 1 away from the network's
+                learning_rounds: 4000
+            later_lessons:
+                spreads: [0.3, 0.1]
+                tries_rounds: 5
+                stay_close: 0.02
+                learning_rounds: 2500
+            exam_snaps: 2000           # fresh snaps to test the result on
+            steps: 250                 # time steps in a practice flight
+            overshoot_m: 0.003         # aims this far past the end, so it surely gets there
+            # the snaps of the exam
+            spot_share: 0.6            # near the edge, crossing and centre; the rest anywhere
+            spot_spread_turn: 0.01     # how near, share of a loop
+            angle_noise_rad: 0.002
+            speed_noise_rad_s: 0.005
+            heaviest_kg: 1.25          # hidden weight at the hand
+            unseen_kg: [0.6, 0.9]      # never practised, so the 0.75 kg test stays honest
+            bare_share: 0.5            # practice without any hidden weight
+            bare_noise_kg: 0.01
+            snaps_to_scale: 5000       # to bring every input to about -1 to 1
 
     mpc:
-        steps_ahead: 12                # how many steps it plans
-        step_s: 0.05                   # length of one planned step
-        solve_every_s: 0.05            # how often it plans again; one plan takes about 0.03 s
-        angle_cost: 500.0
-        speed_cost: 20.0
+        # the figure 8
+        steps_ahead: 10                # how many steps it plans
+        step_s: 0.03                   # length of one planned step
+        solve_every_s: 0.03            # how often it plans again; must be longer than one plan takes
+        angle_cost: 10000.0
+        speed_cost: 100.0
         torque_cost: 0.001
-        rescue_retrace_cost: 2000.0    # leaving along the dead link's own line
-        rescue_shoulder_cost: 100.0    # getting the shoulder up
-        rescue_base_cost: 100.0
-        rescue_speed_cost: 10.0
-        rescue_torque_cost: 0.001
+        # at the snap, MPC plans the whole way out at once: the shoulder torques, and how long they
+        # take, that make the worst stray as small as possible. Then it plans the rest again and again
+        slide:
+            steps: 30                  # planned steps, whatever the length
+            solve_every_s: 0.05        # how often it plans the rest again
+            last_solve_s: 0.1          # with less than this to go, it keeps the plan it has
+            arrives_s: 0.0025          # a torque reaches the arm about this much later
+            smooth_cost: 0.0001        # keeps the torque smooth
+            tolerance: 0.000001        # how exact the answer must be
+            zoom: 100.0                # makes the tiny cost easier for the solver to see
+            most_tries: 60             # solver rounds before it gives up
+            dip_rad: 0.025             # how far the shoulder may go down: the next arm is below
+            room_rad: 0.1              # room to keep below the shoulder's upper limit
+            overshoot_m: 0.003         # aims this far past the end, so it surely gets there
+            give_up_s: 0.1             # how long past the plan it waits for the hand to get there
+            guess_finer: 8             # smaller steps while trying a guess
+            unfinished_cost: 20.0      # only for ranking the guesses: per m still to slide
+            length_shares: [0.6, 1.6]  # how much shorter or longer than the guess it may get
+            # First guesses to improve. Each has 8 torques, as shares of the limit
+            guesses:
+                gentle:                # starts softly, good near the centre
+                    length_s: 0.7
+                    torques: [0.0, 0.0, 0.0, 0.75, 0.75, 0.75, 0.75, 0.75]
+                full:                  # full power, good near the crossing
+                    length_s: 0.45
+                    torques: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+                long:                  # swings up, then lets link 2 slide back, for the edge
+                    length_s: 2.577
+                    torques: [1.0, -0.68, -0.24, -0.12, 0.0, 0.1, 0.04, 0.39]
+        # after the slide: shoulder up, dead link calm
+        settle:
+            target_shoulder_deg: 100.0
+            steps_ahead: 25
+            step_s: 0.08
+            solve_every_s: 0.04
+            shoulder_cost: 100.0
+            shoulder_speed_cost: 10.0
+            lowest_shoulder_deg: 70.0  # below this it comes close to the next arm
+            too_low_cost: 30000.0
+            hang_cost: 1000.0          # the dead link away from hanging straight down
+            swing_cost: 1000.0         # the dead link's own turning speed
+            torque_cost: 0.001
+        # the base stays where it was
+        hold_base:
+            spring: 2000.0
+            brake: 300.0
 
     rl:
-        training_steps: 3000000
-        learning_rate: 0.0003
-        discount: 0.99
-        hidden: [128, 128]             # neurons per layer
-        parallel_arms: 8
-        steps_per_update: 1024
-        batch_size: 256
-        action_torque_nm: 40.0         # torque the network may add on top of holding the weight
-        reward_tracking: 1.0           # following the 8
-        reward_retrace: 2.0            # leaving along the dead link's own line
-        reward_safe: 1.0               # being inside the safe circle
-        reward_calm: 0.05              # keeping the dead link slow
-        reward_torque: 0.0005          # using little torque
-        reward_crash: 50.0             # taken away once for hitting the next arm
-        tracking_scale_m: 0.1          # error at which the tracking reward fades
-        control_step_s: 0.02           # how often the network decides
-        physics_step_s: 0.002          # training physics; coarser than the arena, so faster
-        healthy_share: 0.3             # share of practice runs in which nothing breaks
-        snap_within_s: 2.0             # in the others, the elbow dies somewhere in this window
-        watch_after_s: 4.0             # practice time after the snap
-        start_noise_rad: 0.02
+        torque_nm: 100.0               # torque of a full pull; training belongs to this limit
+        highest_rad: 3.04              # the shoulder's room while rescuing; its limit is 3.14
+        dip_rad: 0.025                 # how far the shoulder may go down: the next arm is below
+        threads: 1                     # processor threads for the network; more is hardly faster
+        exam_every: 6                  # practice rounds between two exams
+        exam_arms: 1000
+        exam_share: 0.1                # how much the rest of the 8 counts beside the three points
+        # lesson 1: follow the 8. The network adds torque to what the arm model asks for
+        draw:
+            spring: 400.0              # rad/s^2 per rad of error
+            brake: 40.0                # rad/s^2 per rad/s
+            torque_nm: 60.0            # most the network may add
+            forget_s: 2.0              # how long summed-up errors are remembered
+            weigh_time_s: 2.0          # hidden weight: averaged over about this long
+            heaviest_kg: 2.0           # more than this is never believed
+            control_step_s: 0.01       # how often the network decides
+            physics_step_s: 0.002
+            lesson_s: 1.5
+            arms: 1024                 # practising side by side
+            start_noise_rad: [0.00003, 0.01]   # smallest and largest typical start error
+            start_noise_speed: 5.0     # rad/s per rad of it
+            heaviest_practice_kg: 1.6
+            unseen_kg: [0.6, 0.9]      # never practised, so the 0.75 kg test is honest
+            bare_share: 0.3            # share of arms without a hidden weight
+            weigh_noise_kg: 0.01
+            notice_s: 0.3              # how fast the weight is noticed in practice
+            miss_scales_m: [0.00005, 0.0005, 0.005]    # errors that each still pay to shrink
+            reward_smooth: 0.3         # against jumpy torque
+            neurons: 64                # per layer, two layers
+            steps_per_update: 64
+            batch_size: 8192
+            repeats: 5                 # how often each batch of practice is learned from
+            discount: 0.95             # how much the future counts
+            trace: 0.95                # how far a surprise is passed back
+            slowest_share: 0.02        # learning rate at the end of a stage, share of the first
+            first_answers: 0.1         # size of the first, untrained answers
+            stages:                    # noise falls from the first to the second number
+                - {million_steps: 20, learning_rate: 0.001, noise: [0.08, 0.007]}
+        # lesson 2: pull link 2 back along its own line
+        rescue:
+            control_step_s: 0.02
+            substeps: 5
+            longest_s: 4.2
+            overshoot_m: 0.005         # aims this far past the end, so it surely gets there
+            arms: 2048
+            spot_share: 0.7            # share of snaps near the three snap points
+            reward_scale: 3.0
+            reward_back: 2.4           # getting link 2 back all the way
+            way_back_power: 4.0        # higher = mostly the last part pays
+            reward_fine: 0.15          # extra for the last centimetres
+            fine_m: 0.03
+            reward_outside: 2.0        # per rad outside the shoulder's room
+            outside_rad: 0.15          # more than this ends the run
+            reward_broken: 0.8
+            reward_unfinished: 0.3
+            # some runs start in the middle of a slow, random pull
+            midway_share: 0.5
+            pool_arms: 6000
+            pool_uses: 150000          # after so many, new ones are made
+            pool_every: 5              # choices between two kept states
+            pool_change_s: [0.2, 2.0]  # when the shoulder turns to its second angle
+            pool_pace: [1.5, 12.0]     # 1/s
+            pool_damping: [0.6, 1.3]
+            pool_wait_s: 0.6
+            pool_drift_rad_s2: [-6.0, 8.0]
+            neurons: 64
+            steps_per_update: 100
+            batch_size: 4096
+            repeats: 5
+            discount: 1.0              # only the end result counts
+            trace: 0.98
+            slowest_share: 0.02
+            first_answers: 1.0
+            stages:
+                - {million_steps: 40, learning_rate: 0.0005, noise: [0.6, 0.06]}
+                # louder again, to get out of dead ends; each stage starts from the best so far
+                - {million_steps: 40, learning_rate: 0.0005, noise: [0.5, 0.06]}
+                - {million_steps: 40, learning_rate: 0.0005, noise: [0.5, 0.05]}
+                - {million_steps: 40, learning_rate: 0.0005, noise: [0.4, 0.04]}
+                - {million_steps: 50, learning_rate: 0.0003, noise: [0.2, 0.03]}
+        # lesson 3: afterwards, stop the dead link's swinging
+        calm:
+            control_step_s: 0.02
+            substeps: 5
+            lesson_s: 10.0
+            arms: 1024
+            heaviest_kg: 1.6
+            bare_share: 0.3            # share of arms without a hidden weight
+            start_noise: [0.2, 0.25, 1.2, 1.5]     # shoulder and elbow rad, then their speeds
+            little_share: 0.4          # share of starts with only a little noise
+            little_noise: 0.1
+            start_gap_m: 0.03
+            start_room_rad: 0.05
+            reward_scale: 0.03
+            reward_swing: 0.6
+            reward_wide_swing: 0.05
+            reward_up: 0.1             # shoulder straight up
+            reward_slow: 0.02
+            reward_smooth: 0.05
+            reward_near: 1.0           # close to the next arm or to the lowest shoulder angle
+            near_gap_m: 0.05
+            near_room_rad: 0.03
+            reward_hit: 15.0           # taken away once for hitting something
+            runaway_rad_s: 25.0
+            neurons: 64
+            steps_per_update: 128
+            batch_size: 8192
+            repeats: 5
+            discount: 0.997
+            trace: 0.97
+            slowest_share: 0.02
+            first_answers: 0.1
+            stages:
+                - {million_steps: 30, learning_rate: 0.001, noise: [0.5, 0.04]}
+                - {million_steps: 30, learning_rate: 0.0005, noise: [0.2, 0.02]}
 
 # --- Fixed: do not touch. The same for every controller, or the comparison is not fair ---
 fixed:
@@ -133,7 +613,10 @@ fixed:
         link2_mass_kg: 1.5             # sits at the hand
         link_inertia_kgm2: 5.0         # same about every axis
         gravity_m_s2: 9.8
-        max_torque_nm: 50.0            # every joint
+        # 100 is the realistic limit for this arm's mass and link lengths. Holding it straight out
+        # takes 31 N m, or 45 with the hidden load, and drawing the 8 with that load peaks at
+        # 49 to 56. So 100 leaves about double
+        max_torque_nm: 100.0           # every joint
         # size and looks
         link_radius_m: 0.04
         link1_side_offset_m: 0.12      # lets link 2 hang past link 1
@@ -158,8 +641,8 @@ fixed:
         arms: 10
         middle_to_block_m: 1.6
         middle_radius_m: 0.6           # edge of the shared middle
-        still_hand_height_m: -0.15     # next arm's hand, from shoulder height
-        still_hand_overlap_m: 0.05     # how far it reaches past the entry line
+        still_hand_height_m: -0.35     # next arm's hand, from shoulder height
+        still_hand_overlap_m: 0.00     # how far it reaches past the entry line
 
     figure8:
         centre_height_m: 0.1           # from shoulder height
@@ -196,11 +679,15 @@ fixed:
 
     scoring:
         safe_radius_m: 1.0             # safe circle around the arm's own shoulder
-        link_points: 9                 # points along the dead link that get checked
         final_window_s: 5.0            # end of the run, used for "does it calm down"
-        torque_limit_share: 0.99       # above this share of the limit counts as "at the limit"
         slow_share: 99.0               # percentile for the slowest compute times
         log_every_steps: 5
+        # torque score: the limit is raised step by step
+        retrace_target_cm: 0.5         # average stray to get under
+        torque_step: 2.0               # each limit is this many times the last one
+        same_stray_cm: 0.1             # strays this close count as the same
+        same_in_a_row: 3               # this many the same: more torque won't help, so stop
+        torque_steps_max: 25
 
     seeds:
         nn_smc: 1

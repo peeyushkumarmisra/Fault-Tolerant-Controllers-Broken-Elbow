@@ -24,20 +24,30 @@ add_library(broken_elbow SHARED
     controllers/shared/arm_model.cpp
     controllers/shared/bridge.cpp
     controllers/shared/controller.cpp
+    controllers/shared/flat_arm.cpp
     controllers/shared/params.cpp
     controllers/shared/rescue_path.cpp
     controllers/shared/riccati.cpp
     controllers/adaptive/adaptive.cpp
     controllers/backstepping/backstepping.cpp
     controllers/computed_torque/computed_torque.cpp
+    controllers/computed_torque/planned_push.cpp
     controllers/h_infinity/h_infinity.cpp
     controllers/lqr/lqr.cpp
+    controllers/lqr/planned_pull.cpp
     controllers/nn_smc/nn_smc.cpp
+    controllers/nn_smc/pull_net.cpp
     controllers/pid/pid.cpp
+    controllers/pid/planned_moves.cpp
     controllers/smc/smc.cpp
+    controllers/smc/whip.cpp
 )
 target_include_directories(broken_elbow PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(broken_elbow PUBLIC Eigen3::Eigen pinocchio::pinocchio yaml-cpp::yaml-cpp)
+# the trained network stays where train_pull.py writes it, so new training needs no new build
+target_compile_definitions(broken_elbow PRIVATE
+    PULL_NET_FILE="${CMAKE_CURRENT_SOURCE_DIR}/controllers/nn_smc/pull_net.yaml"
+)
 
 # --- Tests: each one sits beside the code it checks ---
 include(CTest)
@@ -72,7 +82,6 @@ if(BUILD_TESTING)
         find_package(ament_cmake_gtest REQUIRED)
     else()
         find_package(GTest REQUIRED)
-        enable_testing()
     endif()
     foreach(test_path ${test_names})
         get_filename_component(test_name ${test_path} NAME)
@@ -110,13 +119,17 @@ if(ament_cmake_FOUND)
 
     install(TARGETS broken_elbow LIBRARY DESTINATION lib)
     install(TARGETS controller_node referee_node DESTINATION lib/${PROJECT_NAME})
-    install(PROGRAMS controllers/shared/python_node.py DESTINATION lib/${PROJECT_NAME})
+    install(
+        PROGRAMS controllers/shared/python_node.py arena/trail_node.py
+        DESTINATION lib/${PROJECT_NAME}
+    )
     install(
         FILES
             arena/arm.urdf.xacro
             arena/arena.sdf.xacro
             arena/motors.yaml
             arena/demo.launch.py
+            arena/gui.config
         DESTINATION share/${PROJECT_NAME}/arena
     )
     install(FILES params.yaml DESTINATION share/${PROJECT_NAME})
