@@ -8,7 +8,7 @@ Built by Piyush Mishra. Building robots? [Message me on LinkedIn](https://www.li
 
 ![SMC draws a figure 8, the elbow dies at the centre, and link 2 is pulled back along its old line, straying at most 3.4 cm](media/demo.gif)
 
-*Sliding mode control in the fast simulator, slowed down 8 times. The centre is the easiest of the three failure points.*
+*Sliding mode control in the fast simulator, with the recovery slowed down 8 times. The centre is the easiest of the three failure points.*
 
 [Architecture](docs/ARCHITECTURE.md) · [Design decisions](docs/decisions) · [Run it](#run-it)
 
