@@ -132,8 +132,8 @@ def still_arm_pose(params: dict) -> dict:
     # CONTRACT
     if abs(bend) > 1:
         raise ValueError("a still arm can't reach the entry spot")
-    # elbow down, so the hand comes up from below
-    elbow = float(np.arccos(bend))
+    # elbow up, so the hand hangs down to the entry spot
+    elbow = float(-np.arccos(bend))
     shoulder = float(
         np.arctan2(height, reach) - np.arctan2(l2 * np.sin(elbow), l1 + l2 * np.cos(elbow))
     )
