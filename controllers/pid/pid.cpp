@@ -1,6 +1,6 @@
 /**
  * pid.cpp
- * What:  One PID per joint. It knows nothing about the arm, so it is the baseline.
+ * What:  One PID per joint. It only looks at its own joint's error, so it is the baseline.
  * Core:  Pid::reach, Pid::rescue
  * Shell: none
  */
@@ -19,7 +19,9 @@ Pid::Pid(std::shared_ptr<const ArmModel> model, const Params& params)
       rescue_ki_(params.list("tunable.pid.rescue_ki", 2)),
       rescue_kd_(params.list("tunable.pid.rescue_kd", 2)),
       limit_(params.number("tunable.pid.integral_limit_nm")),
-      rescue_calm_(params.number("tunable.pid.rescue_calm")) {}
+      rescue_calm_(params.number("tunable.pid.rescue_calm")),
+      moves_(*model_, params),
+      settle_(params, "tunable.pid.settle") {}
 
 Vec4 Pid::reach(const ArmState& state, const Target& target, double dt) {
     const Vec4 error = angle_error(target.q, state.q);
@@ -29,7 +31,33 @@ Vec4 Pid::reach(const ArmState& state, const Target& target, double dt) {
     return kp_.cwiseProduct(error) + built_up_ + kd_.cwiseProduct(target.dq - state.dq);
 }
 
-Vec2 Pid::rescue(const ArmState& state, const RescueTarget& target, double dt) {
+RescueTarget Pid::way_out(const ArmState& state, const RescueTarget& shared, double elapsed) {
+    if (elapsed <= 0.0) {
+        moves_.plan(state, rescue_built_up_(kShoulder));
+        base_ = state.q(kBase);
+        settling_ = false;
+    }
+    if (moves_.length() <= 0.0) {
+        return shared;
+    }
+    if (elapsed < moves_.length()) {
+        const PlannedMoves::Wish now = moves_.at(elapsed);
+        RescueTarget out;
+        out.q << base_, now.angle;
+        out.dq << 0.0, now.speed;
+        return out;
+    }
+    if (!settling_) {
+        settling_ = true;
+        settle_start_ = elapsed;
+        settle_.start(state);
+    }
+    return settle_.at(elapsed - settle_start_);
+}
+
+Vec2 Pid::rescue(const ArmState& state, const RescueTarget& shared, double dt) {
+    const RescueTarget target = way_out(state, shared, since_snap_);
+    since_snap_ += dt;
     const Vec2 error = angle_error(target.q, state.q.head<2>());
     rescue_built_up_ =
         (rescue_built_up_ + rescue_ki_.cwiseProduct(error) * dt).cwiseMax(-limit_).cwiseMin(limit_);
