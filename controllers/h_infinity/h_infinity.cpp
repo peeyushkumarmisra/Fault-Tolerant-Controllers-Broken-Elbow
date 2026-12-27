@@ -1,6 +1,7 @@
 /**
  * h_infinity.cpp
- * What:  H-infinity: like LQR, but planned for the worst push instead of no push.
+ * What:  H-infinity: like LQR, but planned for the worst push instead of no push. After the snap
+ *        it pulls link 2 back along a plan, and holds the arm on it against the worst push.
  * Core:  HInfinity::reach, HInfinity::rescue
  * Shell: none
  */
@@ -42,7 +43,12 @@ void check_gamma(const Eigen::MatrixXd& p) {
 }  // namespace
 
 HInfinity::HInfinity(std::shared_ptr<const ArmModel> model, const Params& params)
-    : model_(std::move(model)) {
+    : model_(std::move(model)),
+      pull_(*model_, params, "tunable.h_infinity.pull",
+            params.number("tunable.h_infinity.push_size") /
+                params.number("tunable.h_infinity.pull.gamma")),
+      spare_(params, "tunable.h_infinity.spare_path"),
+      settle_(params, "tunable.h_infinity.settle") {
     const double friction = params.number("fixed.control.model_friction_nms");
     const std::string mine = "tunable.h_infinity.";
 
@@ -62,10 +68,9 @@ HInfinity::HInfinity(std::shared_ptr<const ArmModel> model, const Params& params
     hold_ = model_->bias(pose, Vec4::Zero());
 
     // rescue: shoulder up, dead link hanging straight down, only two motors left
-    const RescuePath path(params);
     rescue_pose_ = Vec4::Zero();
-    rescue_pose_(kShoulder) = path.target_shoulder();
-    rescue_pose_(kElbowPitch) = -M_PI / 2.0 - path.target_shoulder();
+    rescue_pose_(kShoulder) = settle_.target_shoulder();
+    rescue_pose_(kElbowPitch) = -M_PI / 2.0 - settle_.target_shoulder();
     const LinearArm hanging = model_->linearise(rescue_pose_, friction);
     const Eigen::MatrixXd alive = hanging.b.leftCols<2>();
     const Eigen::MatrixXd rescue_cheap =
@@ -87,14 +92,42 @@ Vec4 HInfinity::reach(const ArmState& state, const Target& target, double /*dt*/
     return hold_ + gain_ * offset(error, target.dq - state.dq);
 }
 
-Vec2 HInfinity::rescue(const ArmState& state, const RescueTarget& target, double /*dt*/) {
+Vec2 HInfinity::swing_up(const ArmState& state, double elapsed) {
+    RescuePath& path = pull_.length() > 0.0 ? settle_ : spare_;
+    if (!swinging_) {
+        swinging_ = true;
+        swing_start_ = elapsed;
+        path.start(state);
+    }
+    const RescueTarget target = path.at(elapsed - swing_start_);
     Vec4 wanted = rescue_pose_;
-    wanted.head<2>() = target.q;
+    wanted.head<2>() << base_, target.q(kShoulder);
     Vec4 wanted_speed = Vec4::Zero();
     wanted_speed.head<2>() = target.dq;
     // the dead link's swing is already in the gains, so no separate calming term
     return rescue_hold_ +
            rescue_gain_ * offset(angle_error(wanted, state.q), wanted_speed - state.dq);
+}
+
+Vec2 HInfinity::rescue(const ArmState& state, const RescueTarget& /*target*/, double dt) {
+    if (since_snap_ <= 0.0) {
+        pull_.plan(state);
+        base_ = state.q(kBase);
+    }
+    const double elapsed = since_snap_;
+    since_snap_ += dt;
+    if (elapsed >= pull_.length()) {
+        return swing_up(state, elapsed);
+    }
+    const PlannedPull::Moment now = pull_.at(elapsed);
+    Vec4 behind;
+    behind << angle_error(now.state.head<2>(), state.q.segment<2>(kShoulder)),
+        now.state.tail<2>() - state.dq.segment<2>(kShoulder);
+    // the base only holds still, with the same gains as after the pull
+    Eigen::Matrix<double, kStates, 1> base = Eigen::Matrix<double, kStates, 1>::Zero();
+    base(kBase) = base_ - state.q(kBase);
+    base(4 + kBase) = -state.dq(kBase);
+    return {rescue_gain_.row(kBase).dot(base), now.torque + now.gain.dot(behind)};
 }
 
 }  // namespace elbow
