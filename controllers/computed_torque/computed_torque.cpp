@@ -16,7 +16,9 @@ ComputedTorque::ComputedTorque(std::shared_ptr<const ArmModel> model, const Para
       kd_(params.list("tunable.computed_torque.kd", 4)),
       rescue_kp_(params.list("tunable.computed_torque.rescue_kp", 2)),
       rescue_kd_(params.list("tunable.computed_torque.rescue_kd", 2)),
-      rescue_calm_(params.number("tunable.computed_torque.rescue_calm")) {}
+      rescue_calm_(params.number("tunable.computed_torque.rescue_calm")),
+      push_(*model_, params),
+      settle_(params, "tunable.computed_torque.settle") {}
 
 Vec4 ComputedTorque::reach(const ArmState& state, const Target& target, double /*dt*/) {
     const Vec4 accel = target.ddq + kp_.cwiseProduct(angle_error(target.q, state.q)) +
@@ -24,7 +26,35 @@ Vec4 ComputedTorque::reach(const ArmState& state, const Target& target, double /
     return model_->inertia(state.q) * accel + model_->bias(state.q, state.dq);
 }
 
-Vec2 ComputedTorque::rescue(const ArmState& state, const RescueTarget& target, double /*dt*/) {
+RescueTarget ComputedTorque::way_out(const ArmState& state, const RescueTarget& shared,
+                                     double elapsed) {
+    if (elapsed <= 0.0) {
+        push_.plan(state);
+        base_ = state.q(kBase);
+        settling_ = false;
+    }
+    if (push_.length() <= 0.0) {
+        return shared;
+    }
+    if (elapsed < push_.length()) {
+        const PlannedPush::Moment now = push_.at(elapsed);
+        RescueTarget out;
+        out.q << base_, now.angle;
+        out.dq << 0.0, now.speed;
+        out.ddq << 0.0, now.accel;
+        return out;
+    }
+    if (!settling_) {
+        settling_ = true;
+        settle_start_ = elapsed;
+        settle_.start(state);
+    }
+    return settle_.at(elapsed - settle_start_);
+}
+
+Vec2 ComputedTorque::rescue(const ArmState& state, const RescueTarget& shared, double dt) {
+    const RescueTarget target = way_out(state, shared, since_snap_);
+    since_snap_ += dt;
     const Mat4 inertia = model_->inertia(state.q);
     const Vec2 accel = target.ddq +
                        rescue_kp_.cwiseProduct(angle_error(target.q, state.q.head<2>())) +
