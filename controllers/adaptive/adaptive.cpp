@@ -1,6 +1,7 @@
 /**
  * adaptive.cpp
- * What:  Adaptive control: learns extra weight at the elbow and the hand while it runs.
+ * What:  Adaptive control: learns extra weight at the elbow and the hand while it runs, and
+ *        plans its way out for the arm it has learned.
  * Core:  Adaptive::reach, Adaptive::rescue
  * Shell: none
  */
@@ -27,13 +28,16 @@ Adaptive::Adaptive(std::shared_ptr<const ArmModel> model, const Params& params)
       rescue_slope_(params.list("tunable.adaptive.rescue_surface_slope", 2)),
       rescue_speed_gain_(params.list("tunable.adaptive.rescue_speed_gain", 2)),
       learning_rate_(params.number("tunable.adaptive.learning_rate")),
+      rescue_learning_rate_(params.number("tunable.adaptive.rescue_learning_rate")),
       mass_min_(params.number("tunable.adaptive.learned_mass_min_kg")),
       mass_max_(params.number("tunable.adaptive.learned_mass_max_kg")),
       rescue_calm_(params.number("tunable.adaptive.rescue_calm")),
-      gravity_(params.number("fixed.arm.gravity_m_s2")) {}
+      gravity_(params.number("fixed.arm.gravity_m_s2")),
+      push_(*model_, params, "tunable.adaptive.push", {"short", "medium", "medium_loaded", "long"}),
+      settle_(params, "tunable.adaptive.settle") {}
 
-void Adaptive::learn(const Vec2& signal, double dt) {
-    learned_ = (learned_ + learning_rate_ * signal * dt).cwiseMax(mass_min_).cwiseMin(mass_max_);
+void Adaptive::learn(const Vec2& signal, double rate, double dt) {
+    learned_ = (learned_ + rate * signal * dt).cwiseMax(mass_min_).cwiseMin(mass_max_);
 }
 
 Vec4 Adaptive::reach(const ArmState& state, const Target& target, double dt) {
@@ -44,7 +48,7 @@ Vec4 Adaptive::reach(const ArmState& state, const Target& target, double dt) {
     Lesson lesson;
     lesson.col(0) = torque_per_kg(model_->elbow(state.q, state.dq), wanted_accel, gravity_);
     lesson.col(1) = torque_per_kg(model_->hand(state.q, state.dq), wanted_accel, gravity_);
-    learn(lesson.transpose() * surface, dt);
+    learn(lesson.transpose() * surface, learning_rate_, dt);
 
     const Vec4 weight = model_->bias(state.q, Vec4::Zero());
     return model_->inertia(state.q) * wanted_accel +
@@ -52,7 +56,35 @@ Vec4 Adaptive::reach(const ArmState& state, const Target& target, double dt) {
            speed_gain_.cwiseProduct(surface);
 }
 
-Vec2 Adaptive::rescue(const ArmState& state, const RescueTarget& target, double dt) {
+RescueTarget Adaptive::way_out(const ArmState& state, const RescueTarget& shared, double elapsed) {
+    if (elapsed <= 0.0) {
+        // the plan is for the arm it has learned, not the one it was told about
+        push_.plan(state, learned_);
+        base_ = state.q(kBase);
+        settling_ = false;
+    }
+    if (push_.length() <= 0.0) {
+        return shared;
+    }
+    if (elapsed < push_.length()) {
+        const PlannedPush::Moment now = push_.at(elapsed);
+        RescueTarget out;
+        out.q << base_, now.angle;
+        out.dq << 0.0, now.speed;
+        out.ddq << 0.0, now.accel;
+        return out;
+    }
+    if (!settling_) {
+        settling_ = true;
+        settle_start_ = elapsed;
+        settle_.start(state);
+    }
+    return settle_.at(elapsed - settle_start_);
+}
+
+Vec2 Adaptive::rescue(const ArmState& state, const RescueTarget& shared, double dt) {
+    const RescueTarget target = way_out(state, shared, since_snap_);
+    since_snap_ += dt;
     const Point elbow = model_->elbow(state.q, state.dq);
     const Point hand = model_->hand(state.q, state.dq);
     // the arm's equations, corrected by the weight it has learned so far
@@ -75,7 +107,7 @@ Vec2 Adaptive::rescue(const ArmState& state, const RescueTarget& target, double 
     Lesson lesson;
     lesson.col(0) = torque_per_kg(elbow, planned, gravity_);
     lesson.col(1) = torque_per_kg(hand, planned, gravity_);
-    learn(lesson.topRows<2>().transpose() * surface, dt);
+    learn(lesson.topRows<2>().transpose() * surface, rescue_learning_rate_, dt);
 
     return loose_elbow_torque(inertia, bias, accel) + rescue_speed_gain_.cwiseProduct(surface);
 }
