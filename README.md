@@ -1,19 +1,21 @@
 # Ten Controllers, One Broken Elbow
 
-When a robot arm's elbow dies in the middle of a move, the joints that still work have about a second to pull the forearm clear. I built ten controllers for that second and benchmarked them on the same arm, under the same rules.
+When a robot arm's elbow dies in the middle of a move, the joints that still work have about a second to pull the forearm clear. I built ten controllers for that second and benchmarked them on the same arm, under the same rules. The finding: planning the recovery matters more than the controller that carries it out.
+
+Built by Piyush Mishra. Building robots? [Message me on LinkedIn](https://www.linkedin.com/in/pkm29).
 
 ![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-14452F) ![C++17](https://img.shields.io/badge/C%2B%2B-17-B5482A) ![Python 3.12](https://img.shields.io/badge/Python-3.12-14452F) ![PyTorch](https://img.shields.io/badge/PyTorch-RL-B5482A) [![MIT licence](https://img.shields.io/badge/licence-MIT-E9C46A)](LICENSE)
 
 ![SMC draws a figure 8, the elbow dies at the centre, and link 2 is pulled back along its old line, straying at most 3.4 cm](media/demo.gif)
 
-*Sliding mode control recovers from a failure at the centre of the figure 8. The recovery is slowed down 8 times.*
+*Sliding mode control in the fast simulator, slowed down 8 times. The centre is the easiest of the three failure points.*
 
 [Architecture](docs/ARCHITECTURE.md) · [Design decisions](docs/decisions) · [Run it](#run-it)
 
 ## Results
 
 - **The plan matters more than the control law.** Tuning the gains alone left eight controllers at 57 to 70 cm of deviation. A pull planned at the moment of failure brought them to **about 43 cm**.
-- **All ten finish within 0.4 cm of each other** once the recovery is planned, from PID to MPC to reinforcement learning.
+- **All ten finish within 0.4 cm of each other**, from PID to MPC to reinforcement learning.
 - **A hidden 0.75 kg payload separates them.** Adaptive, neural network SMC and RL stay within 1.5 cm of their normal score. The others lose 5 to 14 cm.
 
 Scores come from the fast simulator in this repository, which runs the same controller code as the Gazebo demo and flies one recovery in about a second.
@@ -33,7 +35,7 @@ Ten identical arms stand in a circle, one per controller. Each has two links and
 3. **Plan.** The controller works out a pull from the arm's real position and speed. RL decides step by step instead.
 4. **Recover.** The base and the shoulder slide the forearm back along the line it was lying on, the only space known to be free.
 
-A referee node owns the target, the moment of failure, the 100 N m torque limit and the log. A controller receives joint states and answers with torque, so none of them can bend the rules.
+A referee node owns the target, the moment of failure, the 100 N m torque limit and the log. A controller receives joint states and answers with torque, so every controller faces the same conditions.
 
 ## The benchmark
 
