@@ -71,7 +71,7 @@ class Weigher:
 
 
 class Rl:
-    """Runs the trained networks. The same two calls as every other controller."""
+    """Runs the trained networks."""
 
     def __init__(self, params: dict, params_path, net_file=NET_FILE):
         """
@@ -96,7 +96,7 @@ class Rl:
         self.weigher = Weigher(self.flat[:, 0], self.extra[:, 0], limit, self.gains["draw"], delay)
         self.kg, self.summed, self.action = 0.0, np.zeros(2), np.zeros(2)
         self.next_choice, self.part, self.snap = 0.0, "draw", 0.0
-        self.line, self.lowest, self.stray, self.slid = np.zeros((4, 1)), 0.0, 0.0, 0.0
+        self.line, self.lowest, self.stray = np.zeros((4, 1)), 0.0, 0.0
 
     def command(self, q, dq, time: float, failed: bool, dt: float) -> np.ndarray:
         """

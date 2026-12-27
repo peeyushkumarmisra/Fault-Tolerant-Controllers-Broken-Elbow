@@ -10,7 +10,6 @@
 
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -51,7 +50,6 @@ inline std::shared_ptr<const ArmModel> test_arm(const std::string& urdf_path = A
 /** What one test flight looked like. */
 struct Flight {
     ArmState end;
-    double worst_error = 0.0;  // rad, biggest joint error in the second half
     double usual_error = 0.0;  // rad, root mean square over the second half
     bool finished = false;     // false if the arm ran away
 };
@@ -85,7 +83,6 @@ inline Flight fly(Controller& controller, const ArmModel& arm, double seconds) {
         }
         if (time > seconds / 2.0) {
             const Vec4 error = angle_error(target.q, out.end.q);
-            out.worst_error = std::max(out.worst_error, error.cwiseAbs().maxCoeff());
             squares += error.squaredNorm();
             ++count;
         }

@@ -96,7 +96,7 @@ def build_planner(params: dict, needed: ca.Function):
 
 
 class Mpc:
-    """Plans ahead. The same two calls as every other controller."""
+    """Plans ahead."""
 
     def __init__(self, params: dict, params_path):
         """
@@ -106,7 +106,7 @@ class Mpc:
         Complexity: A few seconds, once.
         Hazards:    Needs the C++ code to be built (figure 8).
         """
-        self.params, self.gains = params, params["tunable"]["mpc"]
+        self.gains = params["tunable"]["mpc"]
         self.steps, self.limit = (
             int(self.gains["steps_ahead"]),
             params["fixed"]["arm"]["max_torque_nm"],

@@ -48,30 +48,6 @@ def step_arm(arm: Arm, q, dq, torque, dt: float):
     return q + dt * dq, dq
 
 
-class CppController:
-    """A C++ controller in the same shape as the Python ones."""
-
-    def __init__(self, name: str, params_path, urdf: str):
-        """
-        Purpose:    Starts the C++ controller.
-        Input:      name, params_path, urdf.
-        Output:     None.
-        Complexity: O(file size).
-        Hazards:    RuntimeError if the name is unknown.
-        """
-        self._run = Run(name, params_path, urdf)
-
-    def command(self, q, dq, time, failed, dt):
-        """
-        Purpose:    One control step.
-        Input:      q (4,) rad. dq (4,) rad/s. time s. failed bool. dt s.
-        Output:     (4,) N m.
-        Complexity: O(1).
-        Hazards:    Call once per step.
-        """
-        return self._run.command(q, dq, time, failed, dt)
-
-
 def make_controller(name: str, params_path=PARAMS_FILE):
     """
     Purpose:    Any of the ten controllers, by name.
@@ -88,7 +64,7 @@ def make_controller(name: str, params_path=PARAMS_FILE):
         from controllers.rl.rl import Rl
 
         return Rl(load_params(params_path), params_path)
-    return CppController(name, params_path, load_urdf(str(params_path)))
+    return Run(name, params_path, load_urdf(str(params_path)))
 
 
 class QuickSim:

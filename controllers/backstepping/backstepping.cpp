@@ -38,7 +38,6 @@ RescueTarget Backstepping::way_out(const ArmState& state, const RescueTarget& sh
     if (elapsed <= 0.0) {
         push_.plan(state);
         base_ = state.q(kBase);
-        settling_ = false;
     }
     if (push_.length() <= 0.0) {
         return shared;

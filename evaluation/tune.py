@@ -22,7 +22,7 @@ from controllers.shared.arm import PARAMS_FILE, ROOT, Arm, load_params, load_urd
 from evaluation.scores import AT, columns, score_run
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.pyplot as plt
 
 CASES = [("nominal", None), ("heavy_load", None)] + [("elbow_failure", snap) for snap in SNAPS]
 SHOWN = {

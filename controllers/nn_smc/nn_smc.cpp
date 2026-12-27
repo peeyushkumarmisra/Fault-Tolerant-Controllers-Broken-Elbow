@@ -83,7 +83,6 @@ RescueTarget NnSmc::way_out(const ArmState& state, const RescueTarget& shared, d
         pull_.start_from(pull_net_.choose(state, kg_));
         pull_.plan(state, Vec2(0.0, kg_));
         base_ = state.q(kBase);
-        settling_ = false;
     }
     if (pull_.length() <= 0.0) {
         return shared;

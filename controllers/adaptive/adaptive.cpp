@@ -61,7 +61,6 @@ RescueTarget Adaptive::way_out(const ArmState& state, const RescueTarget& shared
         // the plan is for the arm it has learned, not the one it was told about
         push_.plan(state, learned_);
         base_ = state.q(kBase);
-        settling_ = false;
     }
     if (push_.length() <= 0.0) {
         return shared;

@@ -80,7 +80,7 @@ Vec2 Lqr::swing_up(const ArmState& state, double elapsed) {
         path.start(state);
     }
     const RescueTarget target = path.at(elapsed - swing_start_);
-    Vec4 wanted = rescue_pose_;
+    Vec4 wanted;
     wanted << base_, target.q(kShoulder), rescue_pose_.tail<2>();
     Vec4 wanted_speed = Vec4::Zero();
     wanted_speed.head<2>() = target.dq;

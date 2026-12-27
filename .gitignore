@@ -47,11 +47,5 @@ Thumbs.db
 results/**/timeseries.csv
 results/**/meta.json
 
-# :SP: MATLAB and Simulink leftovers
-slprj/
-*.slxc
-*.asv
-*.autosave
-
 # :SP: plots from the tuning bench, remade by every try
 results/tuning/

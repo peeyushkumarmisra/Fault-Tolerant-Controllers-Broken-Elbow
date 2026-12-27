@@ -6,7 +6,6 @@
  * Shell: RefereeNode, main
  */
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <memory>
 #include <rclcpp/rclcpp.hpp>

@@ -1,12 +1,11 @@
 /**
  * controller.hpp
  * What:  The common shape of every C++ controller: what goes in, what comes out.
- * Core:  angle_error, make_controller, Pilot::command
+ * Core:  make_controller, Pilot::command
  * Shell: none
  */
 #pragma once
 
-#include <Eigen/Dense>
 #include <memory>
 #include <string>
 

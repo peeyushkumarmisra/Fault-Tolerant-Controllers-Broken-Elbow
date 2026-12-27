@@ -503,7 +503,7 @@ def main():
     """
     parser = argparse.ArgumentParser(description="Train the network that chooses the pull")
     parser.add_argument("--file", type=Path, default=NET_FILE)
-    parser.add_argument("--seed", type=int, default=None, help="default: from params.yaml")
+    parser.add_argument("--seed", type=int, help="default: from params.yaml")
     choice = parser.parse_args()
     params = load_params()
     rules, seed = params["tunable"]["nn_smc"]["training"], choice.seed

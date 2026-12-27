@@ -1,6 +1,6 @@
 """
 test_trail.py
-What:  Checks the shapes drawn into Gazebo: they stand in the right place and match the score.
+What:  Checks the shapes drawn into Gazebo: they stand in the right place.
 Core:  none
 Shell: the tests
 """
@@ -11,7 +11,6 @@ import pytest
 from arena.places import arm_places
 from arena.trail import line_marker, marker_list, old_line, to_world, tube_marker, turn_z_to
 from controllers.shared.arm import load_params
-from evaluation.scores import retrace_error
 
 PARAMS = load_params()
 
@@ -42,22 +41,12 @@ def test_tube_points_the_right_way(direction):
 
 
 def test_old_line_ends_at_the_safe_ball():
-    """Purpose: the tube stops exactly where the score stops counting."""
+    """Purpose: the tube stops exactly at the edge of the safe ball."""
     shoulder, radius = np.array([0.0, 0.0, 1.0]), 1.0
     elbow0, hand0 = np.array([1.2, 0.0, 1.0]), np.array([2.0, 0.0, 1.0])
     start, end = old_line(elbow0, hand0, shoulder, radius)
     assert start == pytest.approx(hand0)
     assert end == pytest.approx([1.0, 0.0, 1.0])
-
-
-def test_link_lying_on_the_tube_scores_zero():
-    """Purpose: a dead link anywhere along the drawn tube is a perfect retrace."""
-    shoulder, radius = np.array([0.0, 0.0, 1.0]), 0.5
-    elbow0, hand0 = np.array([0.9, 0.3, 0.6]), np.array([1.6, 0.6, 0.2])
-    start, end = old_line(elbow0, hand0, shoulder, radius)
-    step = (end - start) * 0.4
-    error = retrace_error(elbow0, hand0, elbow0 + step, hand0 + step, shoulder, radius, 20)
-    assert error == pytest.approx(0.0, abs=1e-9)
 
 
 def test_safe_hand_draws_no_tube():

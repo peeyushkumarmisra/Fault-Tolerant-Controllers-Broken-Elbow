@@ -41,27 +41,6 @@ def gap_between(a, b, c, d) -> float:
     return float(np.linalg.norm(w + s * u - t * v))
 
 
-def retrace_error(elbow0, hand0, elbow, hand, shoulder, safe_radius: float, points: int) -> float:
-    """
-    Purpose:    How far the whole dead link is from its own line right now.
-                The benchmark is worst_stray.
-    Input:      elbow0, hand0 (3,) m at the snap. elbow, hand (3,) m now. shoulder (3,) m.
-                safe_radius m. points to check along the link.
-    Output:     float m: the worst point that is still outside the safe circle. 0 = perfect.
-    Complexity: O(points).
-    Hazards:    Parts inside the safe circle don't count: nobody else can be there.
-    """
-    along = (elbow0 - hand0) / np.linalg.norm(elbow0 - hand0)
-    link = elbow + np.linspace(0, 1, points)[:, None] * (hand - elbow)
-    outside = np.linalg.norm(link - shoulder, axis=1) > safe_radius
-    if not outside.any():
-        return 0.0
-    # the line starts at the old hand and runs back through the old elbow
-    travelled = np.maximum((link[outside] - hand0) @ along, 0.0)
-    closest = hand0 + travelled[:, None] * along
-    return float(np.linalg.norm(link[outside] - closest, axis=1).max())
-
-
 def worst_stray(links) -> tuple[float, bool]:
     """
     Purpose:    The benchmark. At the snap, link 2 lies on one exact 3D line. How far does its
@@ -89,18 +68,14 @@ def drawing_scores(log, arm: Arm) -> dict:
     """
     Purpose:    How clean the figure 8 is, while everything works.
     Input:      log (rows, columns). arm.
-    Output:     dict: hand_error_mm and joint_error_deg, both root mean square.
+    Output:     dict: hand_error_mm, root mean square.
     Complexity: O(rows).
     Hazards:    Skips the reach: only rows of real drawing count, see draw_start in score_run.
     """
     q, want = columns(log, "q"), columns(log, "q_want")
     hands = np.array([arm.link2(row)[1] for row in q])
     wanted = np.array([arm.link2(row)[1] for row in want])
-    error = np.remainder(want - q + np.pi, 2 * np.pi) - np.pi
-    return {
-        "hand_error_mm": 1000 * float(np.sqrt(((hands - wanted) ** 2).sum(axis=1).mean())),
-        "joint_error_deg": float(np.degrees(np.sqrt((error**2).mean()))),
-    }
+    return {"hand_error_mm": 1000 * float(np.sqrt(((hands - wanted) ** 2).sum(axis=1).mean()))}
 
 
 def rescue_scores(log, arm: Arm, params: dict) -> dict:
@@ -129,7 +104,7 @@ def rescue_scores(log, arm: Arm, params: dict) -> dict:
     outside = np.array([np.linalg.norm(h - shoulder) > rules["safe_radius_m"] for _, h in ends])
     settled = not outside[-1]
     last_out = np.flatnonzero(outside)[-1] + 1 if outside.any() else 0
-    safe_after = float(time[min(last_out, len(time) - 1)]) if settled else None
+    safe_after = float(time[last_out]) if settled else None
 
     final = time > time[-1] - rules["final_window_s"]
     return {
@@ -145,21 +120,18 @@ def effort_scores(log, params: dict) -> dict:
     """
     Purpose:    How hard and how smoothly the motors worked, and how fast the maths was.
     Input:      log (rows, columns). params.
-    Output:     dict: energy_nm2s, peak_torque_nm, at_limit_percent, shake_nm_s (torque change
-                per second), compute_mean_us, compute_slow_us.
+    Output:     dict: energy_nm2s, peak_torque_nm, shake_nm_s (torque change per second),
+                compute_slow_us.
     Complexity: O(rows).
     Hazards:    compute times depend on the computer, so compare runs from one computer only.
     """
     rules = params["fixed"]["scoring"]
-    limit = rules["torque_limit_share"] * params["fixed"]["arm"]["max_torque_nm"]
     time, given = log[:, AT["time"]], columns(log, "given")
     length = time[-1] - time[0]
     return {
         "energy_nm2s": float((given[:-1] ** 2).sum(axis=1) @ np.diff(time)),
         "peak_torque_nm": float(np.abs(given).max()),
-        "at_limit_percent": 100 * float((np.abs(given) > limit).any(axis=1).mean()),
         "shake_nm_s": float(np.abs(np.diff(given, axis=0)).sum() / length),
-        "compute_mean_us": float(log[:, AT["compute_us"]].mean()),
         "compute_slow_us": float(
             np.percentile(log[:, AT["compute_worst_us"]], rules["slow_share"])
         ),
@@ -178,7 +150,7 @@ def score_run(log, arm: Arm, params: dict) -> dict:
     time, failed = log[:, AT["time"]], log[:, AT["elbow_failed"]] > 0
     draw_start = timing["reach_s"] + timing["ramp_s"]
     drawing = (time >= draw_start) & ~failed
-    scores = {"finished": True}
+    scores = {}
     if drawing.any():
         scores |= drawing_scores(log[drawing], arm)
     if failed.any():

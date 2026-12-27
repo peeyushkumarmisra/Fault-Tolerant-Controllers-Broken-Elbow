@@ -23,7 +23,7 @@ from controllers.rl.practice import Calm, Draw, Rescue
 from controllers.rl.senses import LAYERS, NET_FILE, NETS, load_nets, think
 from controllers.shared.arm import load_params
 
-CM, MM, MILLION, MINUTE = 100, 1000, 1e6, 60
+CM, MILLION, MINUTE = 100, 1e6, 60
 
 
 def fly_rescue(net: list, params: dict, state, kg) -> Rescue:

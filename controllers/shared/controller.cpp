@@ -50,7 +50,6 @@ Vec4 Pilot::command(const ArmState& state, const Target& target, bool elbow_fail
     } else {
         if (!rescuing_) {
             rescuing_ = true;
-            since_snap_ = 0.0;
             path_.start(state);
         }
         torque.head<2>() = controller_->rescue(state, path_.at(since_snap_), dt);

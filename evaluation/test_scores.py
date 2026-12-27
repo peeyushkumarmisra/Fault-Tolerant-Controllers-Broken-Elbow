@@ -11,11 +11,10 @@ import pytest
 from controllers.mpc.test_mpc import needs_cpp
 from controllers.shared.arm import Arm, load_params, load_urdf, still_arm_links, still_arm_pose
 from evaluation.scoreboard import summarise, to_markdown
-from evaluation.scores import gap_between, retrace_error, score_run
+from evaluation.scores import gap_between, score_run
 from evaluation.tune import with_changes
 
 PARAMS = load_params()
-ELBOW, HAND, SHOULDER = np.array([1.2, 0, 0.5]), np.array([2.0, 0, 0.5]), np.zeros(3)
 
 
 def test_gap_between_known_links():
@@ -26,34 +25,6 @@ def test_gap_between_known_links():
     # side by side, and end to end
     assert gap_between(a, b, a + [0, 0.2, 0], b + [0, 0.2, 0]) == pytest.approx(0.2)
     assert gap_between(a, b, b + [0.4, 0, 0], b + [1, 0, 0]) == pytest.approx(0.4)
-
-
-def test_perfect_retrace_is_zero():
-    """Purpose: sliding straight back along its own line is the perfect rescue."""
-    for slide in (0.0, 0.1, 0.5):
-        back = np.array([-slide, 0, 0])
-        stray = retrace_error(ELBOW, HAND, ELBOW + back, HAND + back, SHOULDER, 1.0, 9)
-        assert stray == pytest.approx(0.0, abs=1e-12)
-
-
-def test_dropping_is_not_retracing():
-    """Purpose: a link that drops 10 cm is 10 cm away from its own line."""
-    drop = np.array([0, 0, -0.1])
-    stray = retrace_error(ELBOW, HAND, ELBOW + drop, HAND + drop, SHOULDER, 1.0, 9)
-    assert stray == pytest.approx(0.1)
-
-
-def test_pushing_forward_is_not_retracing():
-    """Purpose: the space beyond the old hand may belong to someone else."""
-    push = np.array([0.2, 0, 0])
-    stray = retrace_error(ELBOW, HAND, ELBOW + push, HAND + push, SHOULDER, 1.0, 9)
-    assert stray == pytest.approx(0.2)
-
-
-def test_inside_the_safe_circle_nothing_counts():
-    """Purpose: nobody else can be inside the arm's own safe circle."""
-    near = np.array([0.2, 0.3, 0.1])
-    assert retrace_error(ELBOW, HAND, near, near + [0.5, 0, 0], SHOULDER, 1.0, 9) == 0.0
 
 
 def test_still_hand_waits_under_the_entry():

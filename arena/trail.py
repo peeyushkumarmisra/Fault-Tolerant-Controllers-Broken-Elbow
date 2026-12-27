@@ -21,7 +21,6 @@ TRACE_STEP_M = 0.01
 TRACE_POINTS = 3000
 # below this, a length counts as zero, m
 TINY = 1e-9
-# a line needs this many points
 LINE_POINTS_MIN = 2
 
 

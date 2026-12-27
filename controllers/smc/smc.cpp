@@ -1,6 +1,6 @@
 /**
  * smc.cpp
- * What:  Sliding mode control, the report's controller, now with four joints.
+ * What:  Sliding mode control, the report's controller, with four joints.
  * Core:  Smc::reach, Smc::rescue
  * Shell: none
  */

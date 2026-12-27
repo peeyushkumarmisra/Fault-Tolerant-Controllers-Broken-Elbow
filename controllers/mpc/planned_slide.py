@@ -168,7 +168,6 @@ class PlannedSlide:
         """
         self.line = self.lowest = self.plan = self.settled = None
         self.worst, self.next_solve, self.sliding = 0.0, 0.0, False
-        self.stray_expected = np.inf
 
     def torque(self, state, time: float) -> float:
         """
@@ -259,7 +258,6 @@ class PlannedSlide:
             "torques": best[: n + 1], "states": best[n + 1 : -2].reshape(n, FLAT),
             "stray": float(np.sqrt(max(best[-2], 0))), "length": float(best[-1]), "start": time,
         }  # fmt: skip
-        self.stray_expected = self.plan["stray"]
         self.next_solve = time + self.slide["solve_every_s"]
         return True
 

@@ -35,7 +35,6 @@ RescueTarget Pid::way_out(const ArmState& state, const RescueTarget& shared, dou
     if (elapsed <= 0.0) {
         moves_.plan(state, rescue_built_up_(kShoulder));
         base_ = state.q(kBase);
-        settling_ = false;
     }
     if (moves_.length() <= 0.0) {
         return shared;
