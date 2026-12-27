@@ -1,36 +1,43 @@
 # Ten Controllers, One Broken Elbow
 
-> **Status:** ✅ Done, as a simulation study. All ten controllers are built, tuned and scored by the same rules. The scores come from the quick simulator in this repository.
+When a robot arm's elbow dies in the middle of a move, the joints that still work have about a second to pull the forearm clear. I built ten controllers for that second and benchmarked them on the same arm, under the same rules.
 
-**Goal:** Find out which of ten controllers saves a robot arm best when its elbow suddenly dies in the middle of a figure 8.
-
-**Result:** nearly a tie. All ten stray 43.0 to 43.4 cm on average. Planning the rescue mattered far more than which controller did it.
+![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-14452F) ![C++17](https://img.shields.io/badge/C%2B%2B-17-B5482A) ![Python 3.12](https://img.shields.io/badge/Python-3.12-14452F) ![PyTorch](https://img.shields.io/badge/PyTorch-RL-B5482A) [![MIT licence](https://img.shields.io/badge/licence-MIT-E9C46A)](LICENSE)
 
 ![SMC draws a figure 8, the elbow dies at the centre, and link 2 is pulled back along its old line, straying at most 3.4 cm](media/demo.gif)
 
-SMC in my quick simulator, with the rescue slowed down 8 times. The centre is the easiest of the three places where I let the elbow die.
+*Sliding mode control recovers from a failure at the centre of the figure 8. The recovery is slowed down 8 times.*
 
-## Problem
+[Architecture](docs/ARCHITECTURE.md) · [Design decisions](docs/decisions) · [Run it](#run-it)
 
-Robots that share a workspace can hurt each other when one of them fails. If an elbow dies in the middle of a move, the forearm drops onto whatever is below. The motors that still work have about a second to pull it clear.
+## Results
 
-## My approach
+- **The plan matters more than the control law.** Tuning the gains alone left eight controllers at 57 to 70 cm of deviation. A pull planned at the moment of failure brought them to **about 43 cm**.
+- **All ten finish within 0.4 cm of each other** once the recovery is planned, from PID to MPC to reinforcement learning.
+- **A hidden 0.75 kg payload separates them.** Adaptive, neural network SMC and RL stay within 1.5 cm of their normal score. The others lose 5 to 14 cm.
 
-I put ten identical arms in a circle, one per controller. Each has two links and four joints: a base that turns, a shoulder, and a ball-and-socket elbow. Only the chosen arm moves.
+Scores come from the fast simulator in this repository, which runs the same controller code as the Gazebo demo and flies one recovery in about a second.
 
-1. **Draw.** The arm draws an upright figure 8 in the shared middle (fully actuated).
-2. **Snap.** Both elbow motors die. The next arm's hand waits right below.
-3. **Rescue.** Only the base and the shoulder can pull the dead forearm away (underactuated).
+![Worst stray of all ten controllers: about 3 cm at the centre, 36 to 37 cm at the crossing and 89 to 90 cm at the edge](media/stray_by_snap.png)
 
-When the elbow dies, the forearm is lying on one exact line in space, and since it is there, nothing else can be. So the safest way out is straight back along that line, like pulling a sword back into its sheath.
+## The problem
 
-How the code fits together: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why I built it this way: [docs/decisions](docs/decisions).
+Robots that share a workspace can hit each other when one of them fails. If an elbow dies mid-move, the forearm drops onto whatever is below it, and only the base and the shoulder can still act on it.
 
-## My results
+## How it works
 
-I measure the stray: the farthest the end of link 2 gets from its old line, in cm, until it has slid back the full length of the link. 0 is perfect. I let the elbow die at three points: the edge of the 8, its crossing, and the centre of the circle of arms.
+Ten identical arms stand in a circle, one per controller. Each has two links and four joints: a turning base, a shoulder, and a ball-and-socket elbow.
 
-I limited every motor to 100 N m, the most realistic limit for this arm's mass and link lengths.
+1. **Draw.** The arm draws an upright figure 8 in the shared middle, fully actuated.
+2. **Fail.** Both elbow motors die, at the edge of the 8, its crossing, or the centre of the circle.
+3. **Plan.** The controller works out a pull from the arm's real position and speed. RL decides step by step instead.
+4. **Recover.** The base and the shoulder slide the forearm back along the line it was lying on, the only space known to be free.
+
+A referee node owns the target, the moment of failure, the 100 N m torque limit and the log. A controller receives joint states and answers with torque, so none of them can bend the rules.
+
+## The benchmark
+
+The main score is the stray: the farthest the end of link 2 gets from its old line, in cm, until it has slid back the full length of the link. Lower is better.
 
 | Controller | Edge | Crossing | Centre | Average | Best | Worst |
 |---|---|---|---|---|---|---|
@@ -45,13 +52,11 @@ I limited every motor to 100 N m, the most realistic limit for this arm's mass a
 | Neural network SMC | 89.8 | 36.4 | 3.3 | **43.2** | 3.3 | 89.8 |
 | RL | 89.9 | 37.0 | 3.3 | **43.4** | 3.3 | 89.9 |
 
-I read this as a tie: 0.4 cm is too little to call one controller better than another.
+A spread of 0.4 cm is too small to rank them, so I read this as a tie.
 
-![Worst stray of all ten controllers: about 3 cm at the centre, 36 to 37 cm at the crossing and 89 to 90 cm at the edge](media/stray_by_snap.png)
+### With a hidden payload
 
-### With a hidden weight on the hand
-
-Here the controllers do differ. The hand carries 0.75 kg, and no controller is told about it. This test isn't part of the score.
+The hand carries 0.75 kg, and no controller is told about it.
 
 | Controller | Average stray (cm) |
 |---|---|
@@ -63,13 +68,13 @@ Here the controllers do differ. The hand carries 0.75 kg, and no controller is t
 | PID, backstepping | 55.7 |
 | Computed torque | 56.7 |
 
-It isn't a level field: RL, adaptive and neural network SMC were built with a hidden weight in mind, and most of the others weren't.
+RL, adaptive and neural network SMC were designed with an unknown payload in mind, most of the others were not, and here that pays off. This test is separate from the main score.
 
 ![Average stray with 0 to 1.5 kg of hidden weight: SMC rises to 55.3 cm, adaptive to 49.0, neural network SMC to 46.8 and RL to 46.0](media/hidden_weight.png)
 
 ### With the motor limit removed
 
-More torque doesn't save them. I raised the limit step by step, looking for an average under 0.5 cm, and none of the ten gets there. Most gain little or nothing, because their plans are tuned for 100 N m.
+More torque does not buy a better recovery. Raising the limit step by step takes the best average from 43.0 to 40.6 cm (MPC at 400 N m), and most controllers gain little or nothing.
 
 <details>
 <summary>The numbers, and a shake that does get under 0.5 cm</summary>
@@ -89,31 +94,11 @@ More torque doesn't save them. I raised the limit step by step, looking for an a
 
 \* 42.0 at 200 N m, but there the hand never slides back the full length at the edge.
 
-The last column is a separate experiment that is not in this code. A very fast shoulder shake, planned beforehand on a flat arm, does get under 0.5 cm at all three points, and the column shows the smallest torque I found for it.
+The last column is a separate experiment, and its code is not in this repository. A very fast shoulder shake, planned beforehand on a flat arm, does get under 0.5 cm at all three points, and the column shows the smallest torque I found for it.
 
-No real arm can do that. It also needs a control loop of about 16 kHz or faster and joint speeds of 21 rad/s or more, where the limit is 10. Don't compare these torques between controllers: the later ones got a better search ([why](docs/decisions/009-keep-the-shake-out-of-the-comparison.md)).
+It is far outside what a physical arm can do: it also needs a control loop of about 16 kHz or faster and joint speeds of 21 rad/s or more, where the limit is 10. Don't compare these torques between controllers: the later ones got a better search ([why](docs/decisions/009-keep-the-shake-out-of-the-comparison.md)).
 
 </details>
-
-## Conclusion
-
-The choice of controller barely mattered, and planning the rescue did.
-
-For eight of the controllers I first tuned only the gains or costs, and that gave 57 to 70 cm. Adding a planned pull brought them to about 43 cm. All ten ended at 43.0 to 43.4 cm: about 3 cm at the centre, 37 cm at the crossing and 90 cm at the edge.
-
-I think the arm and its motor torque set this limit, and the control law has little say in it. I can't prove that 43 cm is the minimum. It's the best I found.
-
-The hidden 0.75 kg did separate them. The three that can notice it or have practised with it (adaptive, neural network SMC and RL) stayed within 1.5 cm of their normal score, while the others lost 5 to 14 cm.
-
-## Good to know
-
-My quick simulator waits while a controller plans at the snap. A real arm would not. With a 30 ms freeze, SMC's strays go from 89.4 / 36.4 / 3.4 to 90.7 / 37.4 / 4.9 cm.
-
-## How I score
-
-Why 100 N m? Holding the arm straight out takes 31 N m, or 45 N m with the hidden load. Drawing the figure 8 with that load peaks at 49 to 56 N m, so 100 leaves about double.
-
-To keep it fair, every controller gets the same arm, the same figure 8, the same torque limit, the same gate and the same three snap points. I compare retracing on the average of the three rescues. For the other rescue scores I show the worst, because one bad rescue is one broken arm.
 
 <details>
 <summary>The ten scores in the scoreboard</summary>
@@ -133,23 +118,14 @@ To keep it fair, every controller gets the same arm, the same figure 8, the same
 
 </details>
 
-## Where things are
+## Engineering decisions
 
-| Folder | What is inside |
-|---|---|
-| `params.yaml` | Every number. Gains are under `tunable`, the rest under `fixed` |
-| `controllers/<name>/` | Everything about one controller: code, planner, trained networks, tests |
-| `controllers/shared/` | What all controllers use: the arm's equations, the rescue path, the ROS 2 nodes |
-| `arena/` | Arm model, Gazebo world, figure 8, gate, referee, quick simulator |
-| `evaluation/` | Scores, retrace benchmark, scoreboard, tuning bench |
-| `docs/` | Architecture and decision records |
-| `media/` | The animation and charts on this page |
+- **Fix the path before the gains.** Computed torque followed the first recovery path almost exactly and still strayed 67.4 cm. That showed the path was the problem, so nine controllers now plan their own pull and RL learns its own. ([006](docs/decisions/006-plan-the-pull-at-the-snap.md))
+- **One simulator for tuning, one for the full ROS 2 chain.** The fast simulator calls the eight C++ controllers through a small C bridge, so nothing is written twice. ([002](docs/decisions/002-quick-simulator-shares-the-cpp-code.md))
+- **A realistic torque limit.** Holding the arm straight out takes 31 N m, or 45 N m with the hidden load, and drawing the figure 8 with that load peaks at 49 to 56 N m. 100 N m leaves about double. ([005](docs/decisions/005-limit-the-motors-to-100-nm.md))
+- **RL trained from zero.** It learned with PPO and never saw another controller's solution. Payloads from 0.6 to 0.9 kg were kept out of training, so the 0.75 kg test is fair. ([008](docs/decisions/008-train-rl-from-zero.md))
 
-## Tech stack
-
-Ubuntu 24.04 (Docker) · ROS 2 Jazzy · Gazebo Harmonic · Pinocchio · CasADi · PyTorch · Stable-Baselines3 · C++17 · Python 3.12
-
-## How to run
+## Run it
 
 Open the folder in VS Code and choose **Reopen in Container**. Then, inside the container, from the project folder:
 
@@ -198,12 +174,24 @@ python3 -m controllers.nn_smc.train_pull
 
 </details>
 
-## Roadmap
+<details>
+<summary>Where things are</summary>
 
-All ten steps are done.
+| Folder | What is inside |
+|---|---|
+| `params.yaml` | Every number. Gains are under `tunable`, the rest under `fixed` |
+| `controllers/<name>/` | Everything about one controller: code, planner, trained networks, tests |
+| `controllers/shared/` | What all controllers use: the arm's equations, the rescue path, the ROS 2 nodes |
+| `arena/` | Arm model, Gazebo world, figure 8, gate, referee, quick simulator |
+| `evaluation/` | Scores, retrace benchmark, scoreboard, tuning bench |
+| `docs/` | Architecture and decision records |
+| `media/` | The animation and charts on this page |
+
+</details>
 
 <details>
-<summary>The steps</summary>
+<summary>Build steps, all done</summary>
+
 
 - [x] Step 1: Container
 - [x] Step 2: Arm model (URDF)
@@ -218,6 +206,18 @@ All ten steps are done.
 
 </details>
 
-## License
+## Scope
+
+- **Simulators:** every score comes from the fast simulator in `arena/quick_sim.py`. Gazebo Harmonic runs the same controllers through the full ROS 2 chain, and `evaluation/check.py` compares the two.
+- **Planning time:** the fast simulator waits while a controller plans, and a physical arm would not. With a 30 ms freeze, SMC's strays go from 89.4 / 36.4 / 3.4 to 90.7 / 37.4 / 4.9 cm (edge / crossing / centre).
+- **Contact:** the fast simulator has no collisions, so crashes are worked out afterwards and scored separately. A few failure points between the three tested ones stay weak ([006](docs/decisions/006-plan-the-pull-at-the-snap.md)).
+- **Best found:** 43 cm is the lowest average at 100 N m that I found. I have no proof that it is the minimum.
+- **Tuning:** gains, plans and networks fit this arm and this torque limit.
+
+## Built with
+
+Ubuntu 24.04 (Docker) · ROS 2 Jazzy · Gazebo Harmonic · Pinocchio · CasADi · PyTorch · Stable-Baselines3 · C++17 · Python 3.12
+
+## Licence
 
 [MIT](LICENSE)
