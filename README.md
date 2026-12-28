@@ -12,6 +12,14 @@ Built by Piyush Mishra. Building robots? [Message me on LinkedIn](https://www.li
 
 [Architecture](docs/ARCHITECTURE.md) · [Design decisions](docs/decisions) · [Run it](#run-it)
 
+## The tripwire
+
+The moment the elbow dies, the drawing stops and a recovery move takes over. It pulls the forearm back along the only path known to be free.
+
+[![Tripwire 3 of 5. AI proposes, physics checks, robot acts, sensors report. This project asks: What if the elbow dies mid-move?](media/tripwire.png)](https://github.com/peeyushkumarmisra)
+
+One of five projects that guard the same loop: [Packing](https://github.com/peeyushkumarmisra/Physics-Aware-VLM-Packing) · [VLA](https://github.com/peeyushkumarmisra/VLA-Visual-Haptics) · **Ten controllers** · [Navigation](https://github.com/peeyushkumarmisra/Autonomous-Navigation-Security) · [Dissertation](https://github.com/peeyushkumarmisra/Physics-Informed-Manipulator-IDS)
+
 ## Results
 
 - **The plan matters more than the control law.** Tuning the gains alone left eight controllers at 57 to 70 cm of deviation. A pull planned at the moment of failure brought them to **about 43 cm**.
