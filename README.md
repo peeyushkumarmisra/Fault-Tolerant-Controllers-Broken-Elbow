@@ -14,7 +14,7 @@ Built by Piyush Mishra. Building robots? [Message me on LinkedIn](https://www.li
 
 ## The tripwire
 
-The moment the elbow dies, the drawing stops and a recovery move takes over. It pulls the forearm back along the only path known to be free.
+The moment the elbow dies, the drawing stops and a recovery move takes over. It aims to pull the forearm back along the only path known to be free.
 
 [![Tripwire 3 of 5. AI proposes, physics checks, robot acts, sensors report. This project asks: What if the elbow dies mid-move?](media/tripwire.png)](https://github.com/peeyushkumarmisra)
 
@@ -41,7 +41,7 @@ Ten identical arms stand in a circle, one per controller. Each has two links and
 1. **Draw.** The arm draws an upright figure 8 in the shared middle, fully actuated.
 2. **Fail.** Both elbow motors die, at the edge of the 8, its crossing, or the centre of the circle.
 3. **Plan.** The controller works out a pull from the arm's real position and speed. RL decides step by step instead.
-4. **Recover.** The base and the shoulder slide the forearm back along the line it was lying on, the only space known to be free.
+4. **Recover.** The base and the shoulder pull the forearm back towards the line it was lying on, the only space known to be free.
 
 A referee node owns the target, the moment of failure, the 100 N m torque limit and the log. A controller receives joint states and answers with torque, so every controller faces the same conditions.
 
