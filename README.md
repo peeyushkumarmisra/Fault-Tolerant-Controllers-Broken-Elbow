@@ -4,7 +4,7 @@ When a robot arm's elbow dies in the middle of a move, the joints that still wor
 
 Built by Piyush Mishra. Building robots? [Message me on LinkedIn](https://www.linkedin.com/in/pkm29).
 
-![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-14452F) ![C++17](https://img.shields.io/badge/C%2B%2B-17-B5482A) ![Python 3.12](https://img.shields.io/badge/Python-3.12-14452F) ![PyTorch](https://img.shields.io/badge/PyTorch-RL-B5482A) [![MIT licence](https://img.shields.io/badge/licence-MIT-E9C46A)](LICENSE)
+[![CI](https://github.com/peeyushkumarmisra/fault-tolerant-controllers-broken-elbow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/peeyushkumarmisra/fault-tolerant-controllers-broken-elbow/actions/workflows/ci.yml) ![ROS 2 Jazzy](https://img.shields.io/badge/ROS_2-Jazzy-14452F) ![C++17](https://img.shields.io/badge/C%2B%2B-17-B5482A) ![Python 3.12](https://img.shields.io/badge/Python-3.12-14452F) ![PyTorch](https://img.shields.io/badge/PyTorch-RL-B5482A) [![MIT licence](https://img.shields.io/badge/licence-MIT-E9C46A)](LICENSE)
 
 ![SMC draws a figure 8, the elbow dies at the centre, and link 2 is pulled back along its old line, straying at most 3.4 cm](media/demo.gif)
 

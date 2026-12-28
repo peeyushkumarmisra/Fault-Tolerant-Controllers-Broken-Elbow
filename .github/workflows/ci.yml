@@ -1,0 +1,84 @@
+# ci.yml: on every push, GitHub checks formatting, builds all ten controllers and runs every test.
+# --- Baseline ---
+name: CI # :ST:
+
+# pushes that only change Markdown (README, notes, logs) skip CI
+on: # :ST:
+    push: # :ST:
+        branches: ["**"] # :ST:
+        paths-ignore: ["**.md"] # :ST:
+    pull_request: # :ST:
+        paths-ignore: ["**.md"] # :ST:
+    # adds a "Run workflow" button in the Actions tab, for a manual run
+    workflow_dispatch: # :ST:
+
+# read-only access to the code is all CI needs
+permissions: # :ST:
+    contents: read # :ST:
+
+# a newer push cancels the older run that is still going
+concurrency: # :ST:
+    group: ci-${{ github.ref }} # :ST:
+    cancel-in-progress: true # :ST:
+
+jobs: # :ST:
+    # the same checks as the local commit hook, on every file
+    lint: # :ST:
+        name: Lint and format # :ST:
+        runs-on: ubuntu-24.04 # :ST:
+        timeout-minutes: 10 # :ST:
+        steps: # :ST:
+            -   uses: actions/checkout@v7 # :ST:
+            -   uses: actions/setup-python@v7 # :ST:
+                with: # :ST:
+                    python-version: "3.12" # :ST:
+            # installs the pre-commit version pinned in requirements.txt
+            -   run: pip install "$(grep -oE '^pre-commit==[^ ]+' requirements.txt)" # :ST:
+            -   run: pre-commit run --all-files --show-diff-on-failure # :ST:
+
+# --- Project additions ---
+    # all ten controllers and the arena nodes, with their GTest and pytest tests
+    ros: # :SP:
+        name: ROS 2 build and tests # :SP:
+        runs-on: ubuntu-24.04 # :SP:
+        container: ros:jazzy-ros-base-noble # :SP:
+        timeout-minutes: 45 # :SP:
+        defaults: # :SP:
+            run: # :SP:
+                shell: bash # :SP:
+        env: # :SP:
+            DEBIAN_FRONTEND: noninteractive # :SP:
+            # pip installs beside Ubuntu's own Python packages, same as in the Dockerfile
+            PIP_BREAK_SYSTEM_PACKAGES: "1" # :SP:
+            PIP_USER: "1" # :SP:
+            PYTHONUSERBASE: /opt/pyuser # :SP:
+            MPLBACKEND: Agg # :SP:
+        steps: # :SP:
+            -   uses: actions/checkout@v7 # :SP:
+            # only what the build and the tests need; Gazebo and RViz aren't started here
+            -   name: Install the ROS 2 dependencies # :SP:
+                run: |
+                    apt-get update -qq
+                    apt-get install -y --no-install-recommends python3-pip
+                    rosdep update --rosdistro jazzy
+                    rosdep install --from-paths . --ignore-src -y --rosdistro jazzy \
+                        -t buildtool -t build -t build_export -t test
+            -   name: Install the pinned Python packages # :SP:
+                run: pip3 install -r requirements.txt # :SP:
+            # the Python side looks for the C++ library in /opt/colcon, as in the dev container
+            -   name: Build # :SP:
+                run: |
+                    source /opt/ros/jazzy/setup.bash
+                    colcon build --event-handlers console_cohesion+ \
+                        --build-base /opt/colcon/build --install-base /opt/colcon/install
+            -   name: Run the C++ tests # :SP:
+                run: |
+                    source /opt/ros/jazzy/setup.bash
+                    source /opt/colcon/install/setup.bash
+                    colcon test --build-base /opt/colcon/build --install-base /opt/colcon/install
+                    colcon test-result --verbose --test-result-base /opt/colcon/build
+            -   name: Run the Python tests # :SP:
+                run: |
+                    source /opt/ros/jazzy/setup.bash
+                    source /opt/colcon/install/setup.bash
+                    python3 -m pytest -m "not gpu" -ra
